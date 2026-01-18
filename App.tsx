@@ -5,7 +5,7 @@ import { format, isWithinInterval, endOfDay } from 'date-fns';
 import { 
     UploadCloud, Activity, Users, DollarSign, FileText, 
     LayoutDashboard, Building2, Stethoscope, Pill, AlertTriangle, Link2, X, PlusCircle, CheckCircle2,
-    BedDouble, PersonStanding, BriefcaseMedical, Scan, FlaskConical, TrendingUp, PieChart as PieChartIcon, UserCheck,
+    BedDouble, PersonStanding, Briefcase, Scan, FlaskConical, TrendingUp, PieChart as PieChartIcon, UserCheck,
     ArrowLeft, Filter, Target, CheckCircle, AlertCircle, Clock, ChevronRight, Beaker, ClipboardList, Copy,
     ChevronDown, Link, Database, FileSpreadsheet, HeartPulse, Microscope, CalendarDays, BarChart3, ShieldCheck, DoorOpen, ListChecks,
     TrendingDown, Zap, Medal, Star, UserPlus, GraduationCap, Award, ReceiptText, MicroscopeIcon, Thermometer, Brain, Boxes, Layers,
@@ -388,7 +388,7 @@ const App: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                         <KPICard title="Nội trú (Loại 03)" value={formatNumber(kpiStats.countNoiTru)} icon={BedDouble} color="purple" subtext={`DT: ${formatNumber(kpiStats.revenueNoiTru)} đ`} />
-                        <KPICard title="Ngoại trú (Loại 02)" value={formatNumber(kpiStats.countDieuTriNgoaiTru)} icon={BriefcaseMedical} color="blue" subtext={`DT: ${formatNumber(kpiStats.revenueDieuTriNgoaiTru)} đ`} />
+                        <KPICard title="Ngoại trú (Loại 02)" value={formatNumber(kpiStats.countDieuTriNgoaiTru)} icon={Briefcase} color="blue" subtext={`DT: ${formatNumber(kpiStats.revenueDieuTriNgoaiTru)} đ`} />
                         <KPICard title="Khám bệnh (Loại 01)" value={formatNumber(kpiStats.countKhamBenh)} icon={UserCheck} color="orange" subtext={`DT: ${formatNumber(kpiStats.revenueKhamBenh)} đ`} />
                         <KPICard title="Ngày ĐT TB" value={(kpiStats.avgTreatmentDays || 0).toFixed(1)} icon={Clock} color="cyan" subtext="Mục tiêu: 5.2 ngày" />
                     </div>
