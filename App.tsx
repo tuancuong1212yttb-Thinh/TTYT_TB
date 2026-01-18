@@ -8,11 +8,17 @@ import {
     BedDouble, PersonStanding, BriefcaseMedical, Scan, FlaskConical, TrendingUp, PieChart as PieChartIcon, UserCheck,
     ArrowLeft, Filter, Target, CheckCircle, AlertCircle, Clock, ChevronRight, Beaker, ClipboardList, Copy,
     ChevronDown, Link, Database, FileSpreadsheet, HeartPulse, Microscope, CalendarDays, BarChart3, ShieldCheck, DoorOpen, ListChecks,
-    TrendingDown, Zap, Medal, Star, UserPlus, GraduationCap, Award, ReceiptText, MicroscopeIcon, Thermometer, Brain, Boxes, Layers
+    TrendingDown, Zap, Medal, Star, UserPlus, GraduationCap, Award, ReceiptText, MicroscopeIcon, Thermometer, Brain, Boxes, Layers,
+    FileBarChart, CheckSquare, Syringe, Baby, Cross
 } from 'lucide-react';
 
-import { MedicalRecord, RawMedicalRecord, FilterState, KPIStats } from './types';
-import { processRawData, calculateKPIs, formatCurrency, formatNumber } from './utils';
+import { MedicalRecord, RawMedicalRecord, FilterState, KPIStats, YearlyTarget } from './types';
+import { 
+    processRawData, calculateKPIs, formatCurrency, formatNumber, 
+    PLAN_2026, PLAN_KHAM_BENH_2026, PLAN_KHOA_NOI_2026, PLAN_KHOA_NGOAI_2026, 
+    PLAN_KHOA_NHI_2026, PLAN_PHU_SAN_2026, PLAN_KHOA_TRUYEN_NHIEM_2026, 
+    PLAN_KHOA_HOI_SUC_2026, PLAN_KHOA_YHCT_2026, PLAN_KHOA_XET_NGHIEM_2026, PLAN_KHOA_CDHA_2026
+} from './utils';
 import FilterBar from './components/FilterBar';
 import KPICard from './components/KPICard';
 import { 
@@ -40,9 +46,11 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'dept' | 'icd' | 'service' | 'targets'>('overview');
   const [selectedDoctor, setSelectedDoctor] = useState<string | null>(null);
-  const [selectedIcds, setSelectedIcds] = useState<string[]>([]);
   const [connectorMode, setConnectorMode] = useState<'csv' | 'sheet'>('sheet');
   const [sheetUrl, setSheetUrl] = useState('https://docs.google.com/spreadsheets/d/1bnNszjpn8hD7r8fjH_8wd1B-UzoOJtlbHD6tGMbcgIU/edit?gid=366163500#gid=366163500');
+  
+  // State for Targets Tab
+  const [targetView, setTargetView] = useState<string>('ALL');
 
   const [filters, setFilters] = useState<FilterState>({
     startDate: '', endDate: '', KHOA: '', BAC_SY: '', TEN_NHOM: '', DICH_VU: '', TEN_DOI_TUONG: '', MA_LOAI_KCB: '', MA_BENH: '', KET_QUA_DTRI: '', TINH_TRANG_RV: ''
@@ -116,6 +124,44 @@ const App: React.FC = () => {
   const kpiStats = useMemo(() => calculateKPIs(filteredData), [filteredData]);
   const doctorDetailStats = useMemo(() => doctorDetailData ? calculateKPIs(doctorDetailData) : null, [doctorDetailData]);
 
+  // Logic to calculate department specific actuals for Targets Tab
+  const currentDeptStats = useMemo(() => {
+      if (targetView === 'ALL') return kpiStats;
+
+      // Filter data for specific department keywords
+      const keywords = {
+          'KHAM_BENH': ['khám bệnh'],
+          'NOI': ['nội', 'nội tổng hợp'],
+          'NGOAI': ['ngoại', 'ngoại tổng hợp'],
+          'NHI': ['nhi'],
+          'PHU_SAN': ['sản', 'phụ sản'],
+          'TRUYEN_NHIEM': ['truyền nhiễm', 'lây'],
+          'HOI_SUC': ['hồi sức', 'cấp cứu', 'chống độc'],
+          'YHCT': ['y học cổ truyền', 'phục hồi chức năng', 'đông y'],
+          'XET_NGHIEM': ['xét nghiệm', 'ksnk'],
+          'CDHA': ['chẩn đoán hình ảnh', 'cđha']
+      }[targetView] || [];
+
+      const deptData = filteredData.filter(d => keywords.some(k => d.KHOA.toLowerCase().includes(k)));
+      return calculateKPIs(deptData);
+  }, [filteredData, targetView, kpiStats]);
+
+  const currentPlan = useMemo(() => {
+      switch(targetView) {
+          case 'KHAM_BENH': return PLAN_KHAM_BENH_2026;
+          case 'NOI': return PLAN_KHOA_NOI_2026;
+          case 'NGOAI': return PLAN_KHOA_NGOAI_2026;
+          case 'NHI': return PLAN_KHOA_NHI_2026;
+          case 'PHU_SAN': return PLAN_PHU_SAN_2026;
+          case 'TRUYEN_NHIEM': return PLAN_KHOA_TRUYEN_NHIEM_2026;
+          case 'HOI_SUC': return PLAN_KHOA_HOI_SUC_2026;
+          case 'YHCT': return PLAN_KHOA_YHCT_2026;
+          case 'XET_NGHIEM': return PLAN_KHOA_XET_NGHIEM_2026;
+          case 'CDHA': return PLAN_KHOA_CDHA_2026;
+          default: return PLAN_2026;
+      }
+  }, [targetView]);
+
   const chartData = useMemo(() => {
     const targetSet = doctorDetailData || filteredData;
     if (targetSet.length === 0) return { byDate: [], byDept: [], byDeptVisits: [], byDoctor: [], byServiceCost: [], byServiceQty: [], icdByVisits: [], icdByCost: [], icdCombined: [], revenueGrouping: [], serviceDetails: [], byGroupRaw: [] };
@@ -140,14 +186,38 @@ const App: React.FC = () => {
         const entry = dateMap.get(sortKey)!;
         entry.cost += d.THANH_TIEN; entry.visits.add(d.MA_LK);
 
-        const groupRaw = (d.TEN_NHOM || '').trim();
+        let groupRaw = (d.TEN_NHOM || '').trim();
+        const serviceName = (d.DICH_VU || '').toLowerCase();
         const val = d.THANH_TIEN || 0;
-        
-        groupRawMap.set(groupRaw || '0', (groupRawMap.get(groupRaw || '0') || 0) + val);
 
-        if (groupRaw === '14' || groupRaw === '15') revenueGroupMap.set('Tiền Giường', revenueGroupMap.get('Tiền Giường')! + val);
-        else if (groupRaw === '4' || groupRaw === '5' || groupRaw === '6') revenueGroupMap.set('Thuốc', revenueGroupMap.get('Thuốc')! + val);
-        else if (['1','2','3','7','8'].includes(groupRaw)) revenueGroupMap.set('Cận Lâm Sàng', revenueGroupMap.get('Cận Lâm Sàng')! + val);
+        // Enhanced Group Mapping Logic
+        if (['1', '01'].includes(groupRaw)) groupRaw = 'Xét nghiệm';
+        else if (['2', '02', '3', '03'].includes(groupRaw)) groupRaw = 'CĐHA & TDCN';
+        else if (['4', '04', '5', '05', '6', '06'].includes(groupRaw)) groupRaw = 'Thuốc & Hóa chất';
+        else if (['7', '07'].includes(groupRaw)) groupRaw = 'Thủ thuật';
+        else if (['8', '08'].includes(groupRaw)) groupRaw = 'Phẫu thuật';
+        else if (['10'].includes(groupRaw)) groupRaw = 'VTYT Thay thế';
+        else if (['11'].includes(groupRaw)) groupRaw = 'Vận chuyển';
+        else if (['12'].includes(groupRaw)) groupRaw = 'Tiền công khám';
+        else if (['13', '14', '15'].includes(groupRaw)) groupRaw = 'Tiền giường';
+
+        // Scan Service Name to enrich Group if missing or generic
+        if ((!groupRaw || groupRaw === '0' || groupRaw.length <= 2 || groupRaw.toLowerCase() === 'khác')) {
+             if (serviceName.includes('khám') || serviceName.includes('hội chẩn')) groupRaw = 'Tiền công khám';
+             else if (serviceName.includes('giường') || serviceName.includes('lưu')) groupRaw = 'Tiền giường';
+             else if (serviceName.includes('xét nghiệm') || serviceName.includes('test') || serviceName.includes('định lượng')) groupRaw = 'Xét nghiệm';
+             else if (serviceName.includes('siêu âm') || serviceName.includes('x-quang') || serviceName.includes('chụp') || serviceName.includes('ct scanner') || serviceName.includes('chụp')) groupRaw = 'CĐHA & TDCN';
+             else if (serviceName.includes('phẫu thuật')) groupRaw = 'Phẫu thuật';
+             else if (serviceName.includes('thủ thuật') || serviceName.includes('nội soi') || serviceName.includes('tiêm') || serviceName.includes('truyền')) groupRaw = 'Thủ thuật';
+             else if (serviceName.includes('thuốc') || serviceName.includes('dịch') || serviceName.includes('viên') || serviceName.includes('ống') || serviceName.includes('lọ')) groupRaw = 'Thuốc & Hóa chất';
+             else if (serviceName.includes('vtyt') || serviceName.includes('bơm tiêm') || serviceName.includes('kim') || serviceName.includes('găng')) groupRaw = 'Vật tư y tế';
+        }
+        
+        groupRawMap.set(groupRaw || 'Khác', (groupRawMap.get(groupRaw || 'Khác') || 0) + val);
+
+        if (groupRaw === 'Tiền giường' || ['14', '15'].includes(d.TEN_NHOM)) revenueGroupMap.set('Tiền Giường', revenueGroupMap.get('Tiền Giường')! + val);
+        else if (groupRaw === 'Thuốc & Hóa chất' || ['4', '5', '6'].includes(d.TEN_NHOM)) revenueGroupMap.set('Thuốc', revenueGroupMap.get('Thuốc')! + val);
+        else if (groupRaw === 'Xét nghiệm' || groupRaw === 'CĐHA & TDCN' || ['1','2','3','7','8'].includes(d.TEN_NHOM)) revenueGroupMap.set('Cận Lâm Sàng', revenueGroupMap.get('Cận Lâm Sàng')! + val);
         else revenueGroupMap.set('Khác', revenueGroupMap.get('Khác')! + val);
 
         const khoa = d.KHOA || 'Chưa xác định';
@@ -607,46 +677,7 @@ const App: React.FC = () => {
                     <KPICard title="Định mức chi phí TB" value={formatNumber(Math.round(kpiStats.totalCost / (kpiStats.totalVisits || 1)))} icon={ReceiptText} color="purple" subtext="Bình quân gánh nặng bệnh tật" />
                 </div>
 
-                {/* 2. DISEASE ANALYSIS WORKBENCH */}
-                <div className="relative group">
-                    <div className="absolute -inset-1 bg-gradient-to-r from-blue-600 to-cyan-500 rounded-3xl blur opacity-15"></div>
-                    <div className="relative bg-white/80 backdrop-blur-xl border border-slate-200 rounded-3xl p-8 flex flex-col gap-6 shadow-xl">
-                        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-slate-100 pb-5">
-                            <div className="flex items-center gap-4">
-                                <div className="bg-slate-900 text-white p-3 rounded-2xl shadow-lg">
-                                    <MicroscopeIcon size={24} />
-                                </div>
-                                <div>
-                                    <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest leading-none">Phòng Lab phân tích so sánh bệnh tật</h3>
-                                    <p className="text-[10px] text-slate-400 font-bold uppercase mt-1">Đã chọn ({selectedIcds.length}/5) bệnh để đối soát</p>
-                                </div>
-                            </div>
-                            {selectedIcds.length > 0 && (
-                                <button onClick={() => setSelectedIcds([])} className="text-[10px] font-black text-red-600 bg-red-50 px-4 py-2 rounded-xl border border-red-100 hover:bg-red-600 hover:text-white transition-all shadow-sm">XÓA TẤT CẢ LỰA CHỌN</button>
-                            )}
-                        </div>
-                        
-                        {selectedIcds.length === 0 ? (
-                            <div className="py-12 flex flex-col items-center justify-center gap-4 text-slate-400">
-                                <PlusCircle size={48} strokeWidth={1} className="opacity-20 animate-pulse" />
-                                <p className="text-[11px] font-black uppercase tracking-[0.2em] italic opacity-60 text-center max-w-sm">
-                                    Vui lòng chọn ICD từ bảng danh sách bên dưới để bắt đầu mô hình hóa dữ liệu so sánh
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="flex flex-wrap gap-4 animate-in slide-in-from-top-4 duration-500">
-                                {selectedIcds.map(icd => (
-                                    <div key={icd} className="bg-blue-600 text-white pl-5 pr-3 py-3 rounded-2xl text-[11px] font-black flex items-center gap-4 shadow-xl shadow-blue-500/20 group/tag hover:scale-105 transition-all">
-                                        <span className="tracking-widest uppercase">{icd}</span>
-                                        <button onClick={() => setSelectedIcds(prev => prev.filter(i => i !== icd))} className="bg-white/20 hover:bg-white/40 p-1.5 rounded-lg transition-colors"><X size={14} /></button>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* 3. SCIENTIFIC VISUALIZATION GRID */}
+                {/* 2. SCIENTIFIC VISUALIZATION GRID */}
                 <div className="grid lg:grid-cols-2 gap-10">
                     <TopDeptHorizontalBarChart 
                         data={chartData.icdByVisits} 
@@ -666,7 +697,7 @@ const App: React.FC = () => {
                     />
                 </div>
 
-                {/* 4. ICD REGISTRY TABLE */}
+                {/* 3. ICD REGISTRY TABLE */}
                 <div className="pt-6 border-t border-slate-200">
                     <div className="mb-6 flex items-center justify-between">
                          <h2 className="text-xl font-black text-slate-800 tracking-tighter flex items-center gap-4 uppercase">
@@ -680,20 +711,7 @@ const App: React.FC = () => {
                         columns={[
                             { 
                                 header: 'MÃ ICD', 
-                                accessor: (d: any) => (
-                                    <button 
-                                        onClick={() => {
-                                            if (selectedIcds.includes(d.name)) {
-                                                setSelectedIcds(prev => prev.filter(i => i !== d.name));
-                                            } else if (selectedIcds.length < 5) {
-                                                setSelectedIcds(prev => [...prev, d.name]);
-                                            }
-                                        }}
-                                        className={`font-black text-left px-4 py-2 rounded-xl transition-all border shadow-sm ${selectedIcds.includes(d.name) ? 'bg-slate-900 text-white border-slate-900 shadow-xl' : 'bg-white text-blue-600 border-slate-200 hover:bg-blue-50'}`}
-                                    >
-                                        {d.name}
-                                    </button>
-                                ), 
+                                accessor: (d: any) => <span className="font-black text-slate-800 bg-slate-100 px-2 py-1 rounded-md border border-slate-200 text-[11px]">{d.name}</span>,
                                 width: 'w-1/4' 
                             }, 
                             { header: 'SỐ LƯỢT MẮC', accessor: (d: any) => <div className="flex items-center gap-2 font-bold text-slate-700">{formatNumber(d.visits)} <Users size={12} className="opacity-40" /></div>, align: 'center' }, 
@@ -775,7 +793,7 @@ const App: React.FC = () => {
                         data={chartData.serviceDetails} 
                         columns={[
                             { header: 'TÊN DANH MỤC (THUỐC/DVKT/VTYT)', accessor: (d: any) => <div className="flex flex-col gap-0.5"><span className="font-bold text-slate-800 leading-tight">{d.name}</span><span className="text-[9px] text-slate-400 font-black uppercase tracking-widest italic">{d.cost > 10000000 ? 'High Value Item' : 'Standard Item'}</span></div>, width: 'w-1/2' }, 
-                            { header: 'SỐ LƯỢNG', accessor: (d: any) => <div className="flex items-center gap-2 font-bold text-slate-600">{formatNumber(d.qty)} <Activity size={12} className="opacity-30" /></div>, align: 'center' }, 
+                            { header: 'SỐ LƯỢT', accessor: (d: any) => <div className="flex items-center gap-2 font-bold text-slate-600">{formatNumber(d.qty)} <Activity size={12} className="opacity-30" /></div>, align: 'center' }, 
                             { header: 'TỔNG GIÁ TRỊ', accessor: (d: any) => <span className="font-black text-blue-700 tabular-nums">{formatNumber(d.cost)} đ</span>, align: 'right' }, 
                             { header: 'ĐƠN GIÁ BÌNH QUÂN', accessor: (d: any) => <span className="font-bold text-slate-500 tabular-nums italic bg-slate-50 px-3 py-1 rounded-lg border border-slate-100">{formatNumber(Math.round(d.avgPrice))} đ</span>, align: 'right' }
                         ]} 
@@ -792,6 +810,224 @@ const App: React.FC = () => {
                         <h4 className="text-xs font-black text-amber-900 uppercase tracking-[0.2em] leading-none">Cảnh báo Quản trị: Kiểm soát tồn kho & Cận date</h4>
                         <p className="text-[11px] text-amber-700 font-bold opacity-80 leading-relaxed max-w-2xl">
                             Dữ liệu hiện tại chỉ phản ánh tiêu thụ lâm sàng. Để tối ưu hóa chuỗi cung ứng, cần tích hợp thêm dữ liệu từ kho Dược để phân tích tỉ lệ lãng phí và thất thoát (nếu có).
+                        </p>
+                    </div>
+                </div>
+            </div>
+        )}
+
+        {activeTab === 'targets' && (
+            <div className="space-y-12 animate-in fade-in duration-700">
+                {/* HEADER & SUMMARY CARD */}
+                <div className="relative overflow-hidden bg-gradient-to-r from-blue-700 to-indigo-800 rounded-[2.5rem] p-8 text-white shadow-2xl">
+                    <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full -translate-y-1/2 translate-x-1/3 blur-3xl"></div>
+                    <div className="relative z-10">
+                        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 mb-8">
+                             <div>
+                                <h2 className="text-3xl font-black uppercase tracking-tighter mb-2">Bảng Giao Chỉ Tiêu Kế Hoạch 2026</h2>
+                                <div className="flex items-center gap-3 text-blue-200 font-bold text-sm">
+                                    <Building2 size={18} />
+                                    <span>TRUNG TÂM Y TẾ TỊNH BIÊN</span>
+                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                                    <span>Quyết định Số: 28/QĐ-TTYT</span>
+                                </div>
+                             </div>
+                             
+                             {/* DEPARTMENT SELECTOR */}
+                             <div className="bg-white/10 p-1.5 rounded-xl flex items-center gap-1 backdrop-blur-sm border border-white/20 overflow-x-auto max-w-full">
+                                {[
+                                    { id: 'ALL', label: 'Toàn Trung Tâm' },
+                                    { id: 'KHAM_BENH', label: 'Khoa Khám bệnh' },
+                                    { id: 'NOI', label: 'Khoa Nội' },
+                                    { id: 'NGOAI', label: 'Khoa Ngoại' },
+                                    { id: 'NHI', label: 'Khoa Nhi' },
+                                    { id: 'PHU_SAN', label: 'Phụ Sản' },
+                                    { id: 'TRUYEN_NHIEM', label: 'Truyền nhiễm' },
+                                    { id: 'HOI_SUC', label: 'Hồi sức CC' },
+                                    { id: 'YHCT', label: 'YHCT' },
+                                ].map(t => (
+                                    <button
+                                        key={t.id}
+                                        onClick={() => setTargetView(t.id)}
+                                        className={`px-4 py-2 rounded-lg text-xs font-black uppercase whitespace-nowrap transition-all ${targetView === t.id ? 'bg-white text-blue-700 shadow-lg' : 'text-blue-200 hover:bg-white/10'}`}
+                                    >
+                                        {t.label}
+                                    </button>
+                                ))}
+                             </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div className="bg-white/10 p-5 rounded-2xl border border-white/5 backdrop-blur-sm hover:bg-white/20 transition-all">
+                                <div className="text-[10px] font-bold uppercase tracking-widest text-blue-200 mb-1">Doanh thu kế hoạch</div>
+                                <div className="text-2xl font-black tracking-tight">{formatNumber(currentPlan.revenue)} đ</div>
+                                <div className="mt-3 h-1.5 bg-black/20 rounded-full overflow-hidden">
+                                    <div className="h-full bg-amber-400 rounded-full" style={{ width: `${Math.min((currentDeptStats.totalCost / (currentPlan.revenue || 1)) * 100, 100)}%` }}></div>
+                                </div>
+                                <div className="mt-2 text-[10px] font-bold text-white flex justify-between">
+                                    <span>Thực đạt: {((currentDeptStats.totalCost / (currentPlan.revenue || 1)) * 100).toFixed(1)}%</span>
+                                </div>
+                            </div>
+                             <div className="bg-white/10 p-5 rounded-2xl border border-white/5 backdrop-blur-sm hover:bg-white/20 transition-all">
+                                <div className="text-[10px] font-bold uppercase tracking-widest text-blue-200 mb-1">Lượt khám kế hoạch</div>
+                                <div className="text-2xl font-black tracking-tight">{formatNumber(currentPlan.visits)}</div>
+                                <div className="mt-3 h-1.5 bg-black/20 rounded-full overflow-hidden">
+                                    <div className="h-full bg-emerald-400 rounded-full" style={{ width: `${Math.min((currentDeptStats.totalVisits / (currentPlan.visits || 1)) * 100, 100)}%` }}></div>
+                                </div>
+                                <div className="mt-2 text-[10px] font-bold text-white flex justify-between">
+                                    <span>Thực đạt: {((currentDeptStats.totalVisits / (currentPlan.visits || 1)) * 100).toFixed(1)}%</span>
+                                </div>
+                            </div>
+                            {/* Conditional Summary Card based on Dept Type */}
+                            {currentPlan.bedCount > 0 ? (
+                                <div className="bg-white/10 p-5 rounded-2xl border border-white/5 backdrop-blur-sm hover:bg-white/20 transition-all">
+                                    <div className="text-[10px] font-bold uppercase tracking-widest text-blue-200 mb-1">Giường kế hoạch</div>
+                                    <div className="text-2xl font-black tracking-tight">{currentPlan.bedCount} <span className="text-sm opacity-60">giường</span></div>
+                                    <div className="mt-2 flex items-center gap-2">
+                                        <div className="bg-purple-500/30 p-1.5 rounded-lg text-purple-200"><BedDouble size={16}/></div>
+                                        <div className="text-xs font-bold text-blue-100">
+                                            Công suất KH: {currentPlan.bedOccupancy}%
+                                        </div>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="bg-white/10 p-5 rounded-2xl border border-white/5 backdrop-blur-sm hover:bg-white/20 transition-all">
+                                    <div className="text-[10px] font-bold uppercase tracking-widest text-blue-200 mb-1">Cận lâm sàng</div>
+                                    <div className="text-2xl font-black tracking-tight">{formatNumber(currentPlan.tests + currentPlan.xray + currentPlan.ultrasound)}</div>
+                                    <div className="mt-2 text-[10px] font-bold text-blue-200 uppercase tracking-wide opacity-80">Tổng chỉ định XN + CĐHA</div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* DETAILED TABLE */}
+                <div className="bg-white border border-slate-200 rounded-3xl shadow-sm overflow-hidden">
+                    <div className="px-8 py-6 border-b border-slate-100 flex items-center gap-4">
+                        <div className={`p-2.5 rounded-xl ${targetView === 'ALL' ? 'bg-blue-50 text-blue-600' : 'bg-indigo-50 text-indigo-600'}`}>
+                            {targetView === 'ALL' ? <FileBarChart size={20} /> : <Target size={20} />}
+                        </div>
+                        <div>
+                            <h3 className="font-black text-slate-800 text-lg uppercase tracking-tight">
+                                Chi tiết chỉ tiêu: {
+                                    targetView === 'ALL' ? 'TOÀN TRUNG TÂM' : 
+                                    targetView === 'KHAM_BENH' ? 'KHOA KHÁM BỆNH' :
+                                    `KHOA ${targetView.replace('_', ' ')}`
+                                }
+                            </h3>
+                            <p className="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Cập nhật tiến độ thực tế từ dữ liệu import</p>
+                        </div>
+                    </div>
+                    
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm text-left">
+                            <thead className="bg-slate-50 text-slate-500 font-bold uppercase text-[11px] tracking-wider">
+                                <tr>
+                                    <th className="px-6 py-4 w-16 text-center">STT</th>
+                                    <th className="px-6 py-4">Nội dung chỉ tiêu</th>
+                                    <th className="px-6 py-4 w-32 text-center">Đơn vị tính</th>
+                                    <th className="px-6 py-4 text-right">Kế hoạch 2026</th>
+                                    <th className="px-6 py-4 text-right">Thực hiện</th>
+                                    <th className="px-6 py-4 text-center w-40">Tiến độ (%)</th>
+                                    <th className="px-6 py-4 text-center w-32">Đánh giá</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {[
+                                    { stt: 'I', label: 'TÀI CHÍNH', isGroup: true },
+                                    { stt: '1', label: 'Tổng doanh thu', unit: 'VNĐ', plan: currentPlan.revenue, actual: currentDeptStats.totalCost, isMoney: true },
+                                    
+                                    { stt: 'II', label: 'CHUYÊN MÔN & HOẠT ĐỘNG', isGroup: true },
+                                    { stt: '1', label: 'Tổng số lượt khám bệnh', unit: 'Lượt', plan: currentPlan.visits, actual: currentDeptStats.totalVisits },
+                                    
+                                    // Conditional Rows for Inpatient Depts
+                                    ...(currentPlan.inpatient > 0 ? [
+                                        { stt: '2', label: 'Điều trị nội trú', unit: 'Lượt', plan: currentPlan.inpatient, actual: currentDeptStats.countNoiTru },
+                                        { stt: '3', label: 'Ngày điều trị trung bình', unit: 'Ngày', plan: currentPlan.avgDays, actual: currentDeptStats.avgTreatmentDays, isDecimal: true },
+                                        { stt: '4', label: 'Tổng ngày điều trị nội trú', unit: 'Ngày', plan: currentPlan.totalInpatientDays || 0, actual: currentDeptStats.totalInpatientDays },
+                                    ] : []),
+
+                                    // Conditional Rows for Exam Dept
+                                    ...(targetView === 'KHAM_BENH' ? [
+                                        { stt: '2', label: 'Khám BHYT', unit: 'Lượt', plan: currentPlan.kb_bhyt || 0, actual: currentDeptStats.countKB_BHYT },
+                                        { stt: '3', label: 'Khám Thu phí/Dịch vụ', unit: 'Lượt', plan: currentPlan.kb_service || 0, actual: currentDeptStats.countKB_DichVu },
+                                        { stt: '4', label: 'Khám Sức khỏe', unit: 'Lượt', plan: currentPlan.kb_health || 0, actual: currentDeptStats.countKB_SucKhoe },
+                                        { stt: '5', label: 'Khám cấp toa (Tái khám)', unit: 'Lượt', plan: currentPlan.kb_followup || 0, actual: currentDeptStats.countKB_TaiKham },
+                                    ] : []),
+                                    
+                                    { stt: 'III', label: 'CẬN LÂM SÀNG & THỦ THUẬT', isGroup: true },
+                                    { stt: '1', label: 'Xét nghiệm', unit: 'Lượt', plan: currentPlan.tests, actual: currentDeptStats.countTests },
+                                    { stt: '2', label: 'X-Quang', unit: 'Lượt', plan: currentPlan.xray, actual: currentDeptStats.countXRay },
+                                    { stt: '3', label: 'Siêu âm', unit: 'Lượt', plan: currentPlan.ultrasound, actual: currentDeptStats.countUltrasound },
+                                    { stt: '4', label: 'Điện tim', unit: 'Lượt', plan: currentPlan.ecg, actual: currentDeptStats.countECG },
+                                    
+                                    ...(currentPlan.surgery > 0 ? [{ stt: '5', label: 'Phẫu thuật', unit: 'Ca', plan: currentPlan.surgery, actual: currentDeptStats.countSurgery }] : []),
+                                    
+                                    { stt: '6', label: 'Thủ thuật', unit: 'Ca', plan: currentPlan.procedure, actual: currentDeptStats.countProcedure },
+                                    
+                                    ...(currentPlan.endoscopyENT > 0 ? [{ stt: '7', label: 'Nội soi Tai Mũi Họng', unit: 'Ca', plan: currentPlan.endoscopyENT, actual: currentDeptStats.countEndoscopyENT }] : []),
+                                    ...(currentPlan.endoscopyGI > 0 ? [{ stt: '8', label: 'Nội soi Tiêu hóa', unit: 'Ca', plan: currentPlan.endoscopyGI, actual: currentDeptStats.countEndoscopyGI }] : []),
+
+                                ].map((row, idx) => {
+                                    if (row.isGroup) {
+                                        return (
+                                            <tr key={idx} className="bg-slate-50/80">
+                                                <td className="px-6 py-3 font-black text-center text-slate-800">{row.stt}</td>
+                                                <td colSpan={6} className="px-6 py-3 font-black text-slate-800 uppercase tracking-wider text-xs">{row.label}</td>
+                                            </tr>
+                                        )
+                                    }
+
+                                    const percent = row.plan ? (row.actual / row.plan) * 100 : 0;
+                                    const isReached = percent >= 100;
+
+                                    return (
+                                        <tr key={idx} className="hover:bg-blue-50/30 transition-colors group">
+                                            <td className="px-6 py-4 text-center font-bold text-slate-400 text-xs">{row.stt}</td>
+                                            <td className="px-6 py-4 font-bold text-slate-700">{row.label}</td>
+                                            <td className="px-6 py-4 text-center text-xs font-bold text-slate-400 bg-slate-50/50 rounded-lg mx-2">{row.unit}</td>
+                                            <td className="px-6 py-4 text-right font-bold text-slate-600 tabular-nums">{row.isMoney ? formatNumber(row.plan) : formatNumber(row.plan)}</td>
+                                            <td className="px-6 py-4 text-right font-black text-blue-700 tabular-nums">
+                                                {row.isDecimal ? row.actual.toFixed(1) : (row.isMoney ? formatNumber(row.actual) : formatNumber(row.actual))}
+                                            </td>
+                                            <td className="px-6 py-4 align-middle">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                                                        <div 
+                                                            className={`h-full rounded-full ${isReached ? 'bg-emerald-500' : 'bg-blue-500'}`} 
+                                                            style={{ width: `${Math.min(percent, 100)}%` }}
+                                                        ></div>
+                                                    </div>
+                                                    <span className="text-[10px] font-black w-10 text-right">{percent.toFixed(1)}%</span>
+                                                </div>
+                                            </td>
+                                            <td className="px-6 py-4 text-center">
+                                                {isReached ? (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-600 text-[10px] font-black uppercase border border-emerald-100">
+                                                        <CheckSquare size={12} /> Đạt
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-600 text-[10px] font-black uppercase border border-amber-100">
+                                                        Đang TH
+                                                    </span>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                {/* FOOTER NOTE */}
+                <div className="bg-blue-50/50 border border-blue-100 rounded-2xl p-6 flex gap-4 items-start">
+                    <div className="bg-white p-2 rounded-xl shadow-sm text-blue-500 mt-1"><CheckCircle2 size={20} /></div>
+                    <div>
+                        <h4 className="font-bold text-blue-900 text-sm mb-1 uppercase tracking-wide">Ghi chú về số liệu so sánh</h4>
+                        <p className="text-xs text-blue-700/80 leading-relaxed">
+                            Số liệu "Thực hiện" được tính toán tự động từ tập dữ liệu (CSV/Sheet) đang được tải lên. Tỷ lệ % được tính dựa trên kế hoạch năm 2026. 
+                            Số liệu của từng khoa được lọc dựa trên từ khóa tên khoa trong dữ liệu gốc (Ví dụ: "Nội" sẽ lấy tất cả dữ liệu có tên khoa chứa từ "Nội").
                         </p>
                     </div>
                 </div>
